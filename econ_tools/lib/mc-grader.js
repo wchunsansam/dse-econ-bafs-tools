@@ -14559,19 +14559,83 @@
     };
   }
 
+  function reportSchemeMcMax(asg) {
+    if (!asgHasMc(asg)) return 0;
+    return mcMarkList(asg).reduce((sum, mark) => sum + mark, 0);
+  }
+
+  function reportMcScored(row) {
+    return !!(row && row.mcScore != null && row.mcScore !== "" && Number.isFinite(Number(row.mcScore)));
+  }
+
+  function reportWrittenScored(row) {
+    return !!(row && row.wScore != null && row.wScore !== "" && Number.isFinite(Number(row.wScore)));
+  }
+
+  function reportWrittenHandedIn(asg, row) {
+    if (!asg || !row || !asgHasWritten(asg)) return false;
+    if (reportWrittenScored(row)) return true;
+    const stno = String(row.stno);
+    if ((state.writtenScores || []).some((s) => s && s.assignmentId === asg.id && String(s.stno) === stno)) return true;
+    return (state.pdfSubmissions || []).some((s) => s && s.assignmentId === asg.id && String(s.stno) === stno);
+  }
+
+  function reportDeltaText(delta) {
+    if (delta == null || !Number.isFinite(Number(delta))) return "—";
+    const n = Math.round(Number(delta) * 10) / 10;
+    if (n > 0) return "+" + n + "%";
+    if (n < 0) return "−" + Math.abs(n) + "%";
+    return "0%";
+  }
+
   function reportRowsFor(stu, assignments) {
     const want = String(stu && stu.stno || "");
     let prev = null;
+    const missing = [];
     const items = (assignments || []).map((asg) => {
       const row = scoreRoster(asg).find((s) => String(s.stno) === want) || null;
-      const mark = countedMarkOf(asg, row);
-      const pct = mark && mark.pct != null ? mark.pct : null;
+      const absent = !row || row.absent;
+      const hasMc = asgHasMc(asg);
+      const hasW = asgHasWritten(asg);
+      const name = combineAsgLabel(asg);
+      let scoreText = t("未交", "Not submitted");
+      let pct = null;
+      if (absent) {
+        missing.push(name);
+      } else if (hasMc && hasW) {
+        const mcOk = reportMcScored(row);
+        const wrOk = reportWrittenScored(row);
+        const mcIn = mcOk || !!(row.id || (row.tries && row.tries.length));
+        const wrIn = reportWrittenHandedIn(asg, row);
+        const mcMax = row.mcMax || reportSchemeMcMax(asg);
+        const wMax = row.wMax || writtenMaxOf(asg);
+        const mcBit = mcOk
+          ? ("MC " + fmtMark(row.mcScore) + "/" + fmtMark(mcMax))
+          : (mcIn ? t("MC 未登分", "MC not scored") : t("MC 未交", "MC not submitted"));
+        const wrBit = wrOk
+          ? (t("長題 ", "Written ") + fmtMark(row.wScore) + "/" + fmtMark(wMax))
+          : (wrIn ? t("長題未登分", "Written not scored") : t("長題未交", "Written not submitted"));
+        if (mcOk && wrOk) {
+          const mark = countedMarkOf(asg, row);
+          pct = mark && mark.pct != null ? mark.pct : null;
+          scoreText = pct == null ? (mcBit + t("，", ", ") + wrBit) : (fmtMark(mark.score) + " / " + fmtMark(mark.max));
+        } else {
+          scoreText = mcBit + t("，", ", ") + wrBit;
+          if (!mcIn) missing.push(name + t("（MC）", " (MC)"));
+          if (!wrIn) missing.push(name + t("（長題）", " (written)"));
+        }
+      } else {
+        const mark = countedMarkOf(asg, row);
+        pct = mark && mark.pct != null ? mark.pct : null;
+        scoreText = pct == null
+          ? t("已交，未有分", "Submitted, no score")
+          : (fmtMark(mark.score) + " / " + fmtMark(mark.max));
+      }
       const delta = pct != null && prev != null ? Math.round((pct - prev) * 10) / 10 : null;
       if (pct != null) prev = pct;
-      return { asg, mark, pct, delta, absent: !row || row.absent };
+      return { asg, name, scoreText, pct, delta };
     });
-    const avg = overviewTypeAvgs(items.map((item) => item.mark), assignments);
-    const missing = items.filter((item) => !item.mark).length;
+    const avg = overviewTypeAvgs(items.map((item) => ({ pct: item.pct })), assignments);
     return { items, avg, missing };
   }
 
@@ -14586,15 +14650,12 @@
       : (teacherAsgSubject ? subjectLabel(teacherAsgSubject) : "");
     const field = (label, value) => "<div><dt>" + escapeHtml(label) + "</dt><dd>" + escapeHtml(value || "—") + "</dd></div>";
     const rows = pack.items.map((item, index) => {
-      const score = !item.mark
-        ? t("未交", "Not submitted")
-        : (item.pct == null ? t("已交，未有分", "Submitted, no score") : fmtMark(item.mark.score) + " / " + fmtMark(item.mark.max));
       return "<tr>" +
         "<td class=\"num\">" + (index + 1) + "</td>" +
-        "<td class=\"left\">" + escapeHtml(asgTypeLabel(item.asg) || item.asg.title || "") + "</td>" +
-        "<td>" + escapeHtml(score) + "</td>" +
+        "<td class=\"left\">" + escapeHtml(item.name || combineAsgLabel(item.asg)) + "</td>" +
+        "<td>" + escapeHtml(item.scoreText) + "</td>" +
         "<td>" + (item.pct == null ? "—" : escapeHtml(item.pct + "%")) + "</td>" +
-        "<td>" + (item.delta == null ? "—" : escapeHtml(focusDeltaText(item.delta))) + "</td>" +
+        "<td>" + escapeHtml(reportDeltaText(item.delta)) + "</td>" +
         "</tr>";
     }).join("");
     const sums = [];
@@ -14602,12 +14663,16 @@
     if (overviewShowsType({ assignments }, "U")) sums.push([t("統測平均", "Test average"), pack.avg.U]);
     if (overviewShowsType({ assignments }, "C")) sums.push([t("堂課平均", "Classwork average"), pack.avg.C]);
     sums.push([t("全部平均", "Overall average"), pack.avg.all]);
-    const sumHtml = sums.map(([lab, pct]) => "<div><span>" + escapeHtml(lab) + "</span><b>" + escapeHtml(pct == null ? "—" : pct + "%") + "</b></div>").join("") +
-      "<div><span>" + escapeHtml(t("缺交", "Missing")) + "</span><b>" + pack.missing + "</b></div>";
+    const sumHtml = sums.map(([lab, pct]) => "<div><span>" + escapeHtml(lab) + "</span><b>" + escapeHtml(pct == null ? "—" : pct + "%") + "</b></div>").join("");
+    const missHtml = '<section class="report-miss"><b>' + t("缺交", "Missing") + "</b>" +
+      (pack.missing.length
+        ? "<ul>" + pack.missing.map((lab) => "<li>" + escapeHtml(lab) + "</li>").join("") + "</ul>"
+        : "<p>" + t("沒有缺交。", "Nothing missing.") + "</p>") +
+      "</section>";
     return '<article class="report-card">' +
       '<header class="report-head">' +
         '<p class="report-school">' + escapeHtml((state && state.schoolName) || "HTMS") + "</p>" +
-        "<h1>" + t("成績單", "Academic report") + "</h1>" +
+        "<h1>" + t("成績單", "Academic Summary") + "</h1>" +
         '<p class="report-sub">' + escapeHtml([form, subject].filter(Boolean).join(" · ")) + "</p>" +
       "</header>" +
       '<dl class="report-id">' +
@@ -14624,9 +14689,10 @@
         (rows || '<tr><td colspan="5">' + t("未有作業。", "No assignments.") + "</td></tr>") +
       "</tbody></table>" +
       '<section class="report-sum">' + sumHtml + "</section>" +
+      missHtml +
       '<p class="report-note">' + t(
-        "百分比與成績表同一計分。平均只計已有百分比的作業，不把原始分數加總。未交不計入平均，亦不作進步或退步比較。",
-        "Percents use the same counted score as the results page. Averages use only assignments that already have a percent, without adding raw marks. Missing work is left out of the average and out of the change."
+        "同時有 MC 和長題的作業，要兩邊都有分才計百分比；只交一邊時，分數欄寫出已有的一邊，缺交列出未交的一邊。平均只計已有百分比的作業，不把原始分數加總。與上次是百分比的相差。",
+        "A paper with both MC and written gets a percent only when both parts are scored. If only one part is in, the score shows that part and Missing names the other. Averages use only assignments that already have a percent, without adding raw marks. Change is the difference in percent."
       ) + "</p>" +
       '<footer class="report-sign"><span>' + t("科任老師", "Teacher") + "</span><i></i><span>" + t("日期", "Date") + "</span><i></i></footer>" +
       "</article>";

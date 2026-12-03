@@ -9951,6 +9951,7 @@
   function studentLedgerToolsHtml() {
     return '<div class="s-sec-head"><h2>' + t("成績總匯及核對", "Score summary and check") + "</h2>" +
       '<div class="s-sec-head-tools">' +
+        '<button type="button" class="btn" id="s-ledger-report">' + t("生成成績單", "Academic summary") + "</button>" +
         '<button type="button" class="btn" id="s-ledger-pdf">' + t("下載 PDF", "Download PDF") + "</button>" +
         '<button type="button" class="btn" id="s-ledger-print">' + t("列印", "Print") + "</button>" +
       "</div></div>";
@@ -10020,6 +10021,117 @@
           "</tr></thead><tbody>" + rows + "</tbody></table>"
         : '<p class="hint">' + t("目前沒有你的作業。", "You have no assignments yet.") + "</p>") +
     "</div>";
+  }
+
+  function studentReportAssignments() {
+    return studentLedgerAssignments().slice().sort(focusAsgOrder);
+  }
+
+  function studentReportPct(score, max) {
+    const m = Number(max);
+    const s = Number(score);
+    if (!(m > 0) || !Number.isFinite(s)) return null;
+    return Math.round(1000 * s / m) / 10;
+  }
+
+  function studentReportRows(assignments) {
+    let prev = null;
+    const missing = [];
+    const items = (assignments || []).map((asg) => {
+      const name = combineAsgLabel(asg);
+      const hasMc = asgHasMc(asg);
+      const hasW = asgHasWritten(asg);
+      const mcIn = hasMc && studentHasMcSubmit(asg);
+      const wrIn = hasW && studentHasWrittenSubmit(asg);
+      const mcScore = studentVisibleMcScore(asg);
+      const wrScore = studentVisibleWrittenScore(asg);
+      const mcOk = mcScore != null;
+      const wrOk = wrScore != null;
+      let scoreText = t("未交", "Not submitted");
+      let pct = null;
+      const hiddenMc = t("MC 未發佈", "MC not published");
+      const hiddenWr = asgReturnedToStudent(asg, accountStno())
+        ? t("長題未有分", "Written not scored")
+        : t("長題未發還", "Written not returned");
+      if (!mcIn && !wrIn) {
+        missing.push(name);
+      } else if (hasMc && hasW) {
+        const mcBit = mcOk
+          ? ("MC " + fmtMark(mcScore) + "/" + fmtMark(mcMaxOf(asg)))
+          : (mcIn ? hiddenMc : t("MC 未交", "MC not submitted"));
+        const wrBit = wrOk
+          ? (t("長題 ", "Written ") + fmtMark(wrScore) + "/" + fmtMark(writtenMaxOf(asg)))
+          : (wrIn ? hiddenWr : t("長題未交", "Written not submitted"));
+        if (mcOk && wrOk) {
+          const score = Number(mcScore) + Number(wrScore);
+          const max = mcMaxOf(asg) + writtenMaxOf(asg);
+          pct = studentReportPct(score, max);
+          scoreText = pct == null ? (mcBit + t("，", ", ") + wrBit) : (fmtMark(score) + " / " + fmtMark(max));
+        } else {
+          scoreText = mcBit + t("，", ", ") + wrBit;
+          if (!mcIn) missing.push(name + t("（MC）", " (MC)"));
+          if (!wrIn) missing.push(name + t("（長題）", " (written)"));
+        }
+      } else if (hasMc) {
+        if (mcOk) {
+          pct = studentReportPct(mcScore, mcMaxOf(asg));
+          scoreText = fmtMark(mcScore) + " / " + fmtMark(mcMaxOf(asg));
+        } else scoreText = t("已交，未發佈", "Submitted, not published");
+      } else if (wrOk) {
+        pct = studentReportPct(wrScore, writtenMaxOf(asg));
+        scoreText = fmtMark(wrScore) + " / " + fmtMark(writtenMaxOf(asg));
+      } else {
+        scoreText = asgReturnedToStudent(asg, accountStno())
+          ? t("已交，未有分", "Submitted, no score")
+          : t("已交，未發還", "Submitted, not returned");
+      }
+      const delta = pct != null && prev != null ? Math.round((pct - prev) * 10) / 10 : null;
+      if (pct != null) prev = pct;
+      return { asg, name, scoreText, pct, delta };
+    });
+    return {
+      items,
+      avg: overviewTypeAvgs(items.map((item) => ({ pct: item.pct })), assignments),
+      missing,
+      note: t(
+        "同時有 MC 和長題的作業，要兩邊分數都已向你公開才計百分比。未發佈或未發還的分數不會印出。只交一邊時，分數欄寫出已公開的一邊，缺交列出未交的一邊。平均只計已有百分比的作業，不把原始分數加總。與上次是百分比的相差。",
+        "A paper with both MC and written gets a percent only when both scores have been released to you. Unpublished or unreturned marks are left off. If only one part is in, the score shows the released part and Missing names the other. Averages use only assignments that already have a percent, without adding raw marks. Change is the difference in percent."
+      )
+    };
+  }
+
+  function printStudentScoreReport() {
+    const assignments = studentReportAssignments();
+    if (!assignments.length) {
+      status(t("目前沒有你的作業。", "You have no assignments yet."), true);
+      return;
+    }
+    const me = getSession() || {};
+    const stno = String(me.stno || accountStno() || "");
+    const subjects = [];
+    assignments.forEach((asg) => {
+      const lab = subjectLabel(asg.subject);
+      if (lab && subjects.indexOf(lab) < 0) subjects.push(lab);
+    });
+    const stu = {
+      stno,
+      realName: me.realName || "",
+      name: me.name || "",
+      form: formOfStno(stno),
+      subjectText: subjects.join(" · ")
+    };
+    const root = $("print-root");
+    if (!root) return;
+    const when = formatAt(new Date().toISOString());
+    root.innerHTML = reportCardHtml(stu, assignments, when, studentReportRows(assignments));
+    document.body.classList.add("printing");
+    const done = () => {
+      document.body.classList.remove("printing");
+      window.removeEventListener("afterprint", done);
+      root.innerHTML = "";
+    };
+    window.addEventListener("afterprint", done);
+    setTimeout(() => window.print(), 80);
   }
 
   function printStudentLedger() {
@@ -10130,6 +10242,7 @@
       return;
     }
     host.innerHTML = studentLedgerHtml();
+    if ($("s-ledger-report")) $("s-ledger-report").onclick = () => printStudentScoreReport();
     if ($("s-ledger-pdf")) $("s-ledger-pdf").onclick = () => downloadStudentLedgerPdf();
     if ($("s-ledger-print")) $("s-ledger-print").onclick = () => printStudentLedger();
     host.querySelectorAll("[data-ledger-asg]").forEach((el) => {
@@ -10920,7 +11033,8 @@
           '<button type="button" class="btn" id="s-refresh">' + t("重新整理作業", "Refresh assignments") + "</button>" +
         "</div>" +
         '<div class="actions"><button type="button" class="btn primary" id="s-ledger" aria-expanded="false">' +
-          t("成績總匯及核對", "Score summary and check") + "</button></div>" +
+          t("成績總匯及核對", "Score summary and check") + "</button>" +
+          '<button type="button" class="btn" id="s-report">' + t("生成成績單", "Academic summary") + "</button></div>" +
       "</div>" +
       '<div id="s-ledger-box" class="web-card" hidden></div>' +
       '<div id="s-review"></div>' +
@@ -11416,6 +11530,7 @@
       };
     }
     if ($("s-refresh")) $("s-refresh").onclick = () => refreshCloud();
+    if ($("s-report")) $("s-report").onclick = () => printStudentScoreReport();
     if ($("s-ledger")) $("s-ledger").onclick = () => {
       studentLedgerOpen = !studentLedgerOpen;
       paintStudentLedger();
@@ -14639,15 +14754,17 @@
     return { items, avg, missing };
   }
 
-  function reportCardHtml(stu, assignments, when) {
+  function reportCardHtml(stu, assignments, when, packIn) {
     const idn = reportIdentity(stu);
-    const pack = reportRowsFor(stu, assignments);
+    const pack = packIn || reportRowsFor(stu, assignments);
     const form = stu.form
       ? formLabel(stu.form)
       : formLabel(teacherAsgForm || formOfStno(idn.stno));
-    const subject = stu.subject
-      ? subjectLabel(stu.subject)
-      : (teacherAsgSubject ? subjectLabel(teacherAsgSubject) : "");
+    const subject = stu.subjectText
+      ? stu.subjectText
+      : (stu.subject
+        ? subjectLabel(stu.subject)
+        : (teacherAsgSubject ? subjectLabel(teacherAsgSubject) : ""));
     const field = (label, value) => "<div><dt>" + escapeHtml(label) + "</dt><dd>" + escapeHtml(value || "—") + "</dd></div>";
     const rows = pack.items.map((item, index) => {
       return "<tr>" +
@@ -14690,10 +14807,10 @@
       "</tbody></table>" +
       '<section class="report-sum">' + sumHtml + "</section>" +
       missHtml +
-      '<p class="report-note">' + t(
+      '<p class="report-note">' + (pack.note || t(
         "同時有 MC 和長題的作業，要兩邊都有分才計百分比；只交一邊時，分數欄寫出已有的一邊，缺交列出未交的一邊。平均只計已有百分比的作業，不把原始分數加總。與上次是百分比的相差。",
         "A paper with both MC and written gets a percent only when both parts are scored. If only one part is in, the score shows that part and Missing names the other. Averages use only assignments that already have a percent, without adding raw marks. Change is the difference in percent."
-      ) + "</p>" +
+      )) + "</p>" +
       '<footer class="report-sign"><span>' + t("科任老師", "Teacher") + "</span><i></i><span>" + t("日期", "Date") + "</span><i></i></footer>" +
       "</article>";
   }

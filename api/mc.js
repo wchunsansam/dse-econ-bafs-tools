@@ -1161,6 +1161,7 @@ function stripAssignment(a, state) {
     paperOnly: !!a.paperOnly,
     hasMc: a.hasMc !== false,
     hasWritten: !!a.hasWritten,
+    submissionOnly: !!a.submissionOnly,
     workType: normalizeWorkType(a.workType) || "",
     workNo: clampWorkNo(a.workNo),
     writtenMax: a.writtenMax,
@@ -1333,6 +1334,9 @@ function sanitizeAssignment(raw, owner, prev) {
     paperOnly: !!(raw && raw.paperOnly),
     hasMc: sanitizeHasMc(raw, prev),
     hasWritten: !!(raw && raw.hasWritten),
+    submissionOnly: Object.prototype.hasOwnProperty.call(raw || {}, "submissionOnly")
+      ? !!raw.submissionOnly
+      : !!(prev && prev.submissionOnly),
     workType: Object.prototype.hasOwnProperty.call(raw || {}, "workType")
       ? normalizeWorkType(raw.workType)
       : normalizeWorkType(prev && prev.workType),

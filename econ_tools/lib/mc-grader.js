@@ -629,6 +629,7 @@
       paperOnly: !!a.paperOnly,
       hasMc: a.hasMc !== false,
       hasWritten: !!a.hasWritten,
+      submissionOnly: !!a.submissionOnly,
       workType: asgWorkType(a) || "",
       workNo: asgWorkNo(a),
       writtenMax: a.writtenMax,
@@ -4558,6 +4559,10 @@
     return !!(a && a.hasMc !== false);
   }
 
+  function asgSubmissionOnly(a) {
+    return !!(a && a.submissionOnly);
+  }
+
   function asgTypeLabel(a) {
     const kind = asgWorkType(a);
     const num = asgWorkNo(a);
@@ -4628,9 +4633,12 @@
     const hasWr = asgHasWritten(a);
     const mc = hasMc ? asgMcSpecLabel(a) : t("沒有 MC", "No MCQs");
     const wr = hasWr ? asgWrittenSpecLabel(a) : t("沒有長題", "no written questions");
-    if (hasMc && hasWr) return t(mc + "，另有 " + wr, mc + ", with " + wr);
-    if (hasWr) return t(mc + "，" + wr, mc + ", with " + wr);
-    return t(mc + "，" + wr, mc + ", " + wr);
+    let base;
+    if (hasMc && hasWr) base = t(mc + "，另有 " + wr, mc + ", with " + wr);
+    else if (hasWr) base = t(mc + "，" + wr, mc + ", with " + wr);
+    else base = t(mc + "，" + wr, mc + ", " + wr);
+    if (asgSubmissionOnly(a)) base += t(" · 只計已交，不設分數", " · submission only, no score");
+    return base;
   }
 
   function asgSourceBits(a) {
@@ -9517,7 +9525,7 @@
   }
 
   function studentScoreRank(s, asg) {
-    if (!s || s.absent) return null;
+    if (!s || s.absent || asgSubmissionOnly(asg)) return null;
     const hasMc = asgHasMc(asg);
     const hasW = asgHasWritten(asg);
     if (hasW && !s.complete) {
@@ -9870,6 +9878,10 @@
 
   function studentScoreLineText(assignment) {
     if (!assignment) return "";
+    if (asgSubmissionOnly(assignment)) {
+      const submitted = (asgHasMc(assignment) && studentHasMcSubmit(assignment)) || (asgHasWritten(assignment) && studentHasWrittenSubmit(assignment));
+      return submitted ? t("已交，不設分數", "Submitted, no score") : t("未交，不設分數", "Not submitted, no score");
+    }
     const s = studentScoreSummary(assignment);
     const returnedOn = asgReturnedToStudent(assignment, accountStno());
     if (!returnedOn && !s.marked) return t("滿分 ", "Full marks ") + fmtMark(s.max);
@@ -9910,6 +9922,7 @@
 
   function studentLedgerScoreText(asg) {
     const submitted = (asgHasMc(asg) && studentHasMcSubmit(asg)) || (asgHasWritten(asg) && studentHasWrittenSubmit(asg));
+    if (asgSubmissionOnly(asg)) return submitted ? t("已交", "Submitted") : "—";
     if (!submitted) return "—";
     const summary = studentScoreSummary(asg);
     if (summary.marked) return ledgerScoreWithPct(summary.score, summary.max);
@@ -9940,6 +9953,10 @@
   }
 
   function studentLedgerCheckText(asg) {
+    if (asgSubmissionOnly(asg)) {
+      if (studentPendingMiss(asg).length) return t("尚未齊件，請補交。", "Something is still missing. Please submit it.");
+      return t("已交，這份不設分數。", "Submitted. This assignment has no score.");
+    }
     if (studentCorrectionPending(asg)) {
       return t("老師已發還已批改作業。你還沒提交改正。", "The teacher has returned your marked work. You have not submitted corrections yet.");
     }
@@ -10049,6 +10066,11 @@
       const wrOk = wrScore != null;
       let scoreText = t("未交", "Not submitted");
       let pct = null;
+      if (asgSubmissionOnly(asg)) {
+        if (!mcIn && !wrIn) missing.push(name);
+        else scoreText = t("已交", "Submitted");
+        return { asg, name, scoreText, pct: null, delta: null };
+      }
       const hiddenMc = t("MC 未發佈", "MC not published");
       const hiddenWr = asgReturnedToStudent(asg, accountStno())
         ? t("長題未有分", "Written not scored")
@@ -10389,6 +10411,12 @@
   }
 
   function studentPrintScoreBox(assignment) {
+    if (asgSubmissionOnly(assignment)) {
+      const submitted = (asgHasMc(assignment) && studentHasMcSubmit(assignment)) || (asgHasWritten(assignment) && studentHasWrittenSubmit(assignment));
+      return '<div class="rev-sheet-score"><div class="rev-score-row total"><span>' + t("分數", "Score") + "</span><b>" +
+        escapeHtml(submitted ? t("已交，不設分數", "Submitted, no score") : t("未交，不設分數", "Not submitted, no score")) +
+        "</b></div></div>";
+    }
     const hasMc = asgHasMc(assignment);
     const hasWr = asgHasWritten(assignment);
     const mcScore = hasMc ? studentVisibleMcScore(assignment) : null;
@@ -10524,12 +10552,12 @@
         (p && p.label) || "",
         s.absent ? "" : (s.hwCode || ""),
         csvCell(s.name),
-        s.absent ? "" : s.mcScore,
-        s.absent ? "" : s.mcMax,
-        s.absent ? "" : s.wScore,
-        s.absent ? "" : s.wMax,
-        s.absent ? "" : s.total,
-        s.absent ? "" : s.totalMax,
+        s.absent || asgSubmissionOnly(assignment) ? "" : s.mcScore,
+        s.absent || asgSubmissionOnly(assignment) ? "" : s.mcMax,
+        s.absent || asgSubmissionOnly(assignment) ? "" : s.wScore,
+        s.absent || asgSubmissionOnly(assignment) ? "" : s.wMax,
+        s.absent || asgSubmissionOnly(assignment) ? "" : s.total,
+        s.absent || asgSubmissionOnly(assignment) ? "" : s.totalMax,
         studentCorrected(assignment, s.stno) ? "yes" : "",
         s.absent ? 0 : s.tries.length,
         s.absent ? "" : (s.late ? "late" : "")
@@ -11726,6 +11754,10 @@
             '<input id="a-wno" type="number" min="0" max="99" value="' + (asgWorkNo(asg) == null ? "" : asgWorkNo(asg)) + '"></label>' +
         "</div>" +
         '<p class="hint">' + t("可留空。填了之後學生網頁交卷會自動記入此類型，不用再選功課／堂課／統測。", "Optional. If you set them, the web form records this type automatically. Students do not choose homework / classwork / uniform test.") + "</p>" +
+        '<label class="chk"><input id="a-submit-only" type="checkbox"' + (asgSubmissionOnly(asg) ? " checked" : "") + "> " +
+          t("只計算已提交，不設分數。", "Count submission only, with no score.") +
+        "</label>" +
+        '<p class="hint">' + t("學生交了就記為已交。這份不計分數、百分比或平均。選擇題和長題仍可交。", "A submission is recorded as handed in. This assignment has no mark, percent, or average. Students can still hand in MC or written work.") + "</p>" +
         '<div class="asg-sec">' +
           "<h3>" + t("選擇題 MC", "Multiple choice") + "</h3>" +
           '<label class="chk"><input id="a-mc" type="checkbox"' + (asgHasMc(asg) ? " checked" : "") + "> " +
@@ -12586,6 +12618,7 @@
       paperOnly: false,
       hasMc: true,
       hasWritten: false,
+      submissionOnly: false,
       workType: "",
       workNo: null,
       writtenMax: 100,
@@ -12649,6 +12682,7 @@
       || !!($("a-wsrc") && $("a-wsrc").value.trim());
     asg.hasMc = !!($("a-mc") && $("a-mc").checked);
     asg.hasWritten = !!($("a-written") && $("a-written").checked) || writtenFilled;
+    asg.submissionOnly = !!($("a-submit-only") && $("a-submit-only").checked);
     if (!asg.hasMc && !asg.hasWritten) {
       status(t("請至少勾選選擇題或長題。", "Turn on multiple choice or written work."), true);
       return;
@@ -14184,6 +14218,7 @@
 
   function countedMarkOf(asg, s) {
     if (!s || s.absent) return null;
+    if (asgSubmissionOnly(asg)) return { submitted: true, score: null, max: 0, pct: null, submissionOnly: true };
     const hasMc = asgHasMc(asg);
     const hasW = asgHasWritten(asg);
     const pctBase = hasW ? (s.complete ? s.totalMax : (hasMc ? s.mcMax : 0)) : s.mcMax;
@@ -14564,6 +14599,7 @@
 
   function combineCellText(mark) {
     if (!mark) return "";
+    if (mark.submissionOnly) return t("已交", "Submitted");
     if (mark.pct == null || mark.score == null) return "—";
     return fmtMark(mark.score) + "/" + fmtMark(mark.max) + t("（" + mark.pct + "%）", " (" + mark.pct + "%)");
   }
@@ -14715,6 +14751,11 @@
       const name = combineAsgLabel(asg);
       let scoreText = t("未交", "Not submitted");
       let pct = null;
+      if (asgSubmissionOnly(asg)) {
+        if (absent) missing.push(name);
+        else scoreText = t("已交", "Submitted");
+        return { asg, name, scoreText, pct: null, delta: null };
+      }
       if (absent) {
         missing.push(name);
       } else if (hasMc && hasW) {
@@ -15475,15 +15516,16 @@
       : "";
     const body = rows.map(({ asg, row, pct, delta }) => {
       const absent = !row || row.absent;
+      const submitOnly = asgSubmissionOnly(asg);
       const hasMc = asgHasMc(asg);
       const hasW = asgHasWritten(asg);
-      const mcCell = !hasMc || absent
+      const mcCell = submitOnly || !hasMc || absent
         ? "<td>—</td>"
         : "<td>" + (row.mcScore != null ? fmtMark(row.mcScore) + "/" + fmtMark(row.mcMax) : "—") + "</td>";
-      const wrCell = !hasW || absent
+      const wrCell = submitOnly || !hasW || absent
         ? "<td>—</td>"
         : "<td>" + (row.wScore != null ? fmtMark(row.wScore) + "/" + fmtMark(row.wMax) : "—") + "</td>";
-      const totalCell = absent
+      const totalCell = absent || submitOnly
         ? "<td>—</td>"
         : (hasW
           ? "<td>" + fmtMark(row.total) + "/" + fmtMark(row.totalMax) + (row.complete ? "" : t("（長題未入）", " (written pending)")) + "</td>"
@@ -15810,6 +15852,7 @@
       });
       const hasMc = asgHasMc(asg);
       const hasW = asgHasWritten(asg);
+      const showMarks = !asgSubmissionOnly(asg);
       const withMc = graded.filter((s) => s.mcScore != null && s.mcMax);
       const withWr = graded.filter((s) => s.wScore != null);
       const withTotal = graded.filter((s) => s.complete && s.totalMax);
@@ -15837,11 +15880,11 @@
           (hasList
             ? '<div><b>' + missingN + "</b><span>" + t("未交", "Not submitted") + "</span></div>"
             : "") +
-          (hasMc
+          (showMarks && hasMc
             ? '<div><b>' + withMc.length + "</b><span>" + t("MC 交卷（計分）", "MC scripts (counted)") + "</span></div>" +
               '<div class="stat-score"><b>' + (withMc.length ? fmtAvgFrac(avgMc, withMc[0].mcMax) : "—") + "</b><span>" + t("MC 平均（選定計分）", "MC average (counted try)") + "</span></div>"
             : "") +
-          (hasW
+          (showMarks && hasW
             ? '<div class="stat-score"><b>' + (withWr.length ? fmtAvgFrac(avgWr, wMax) : "—") + "</b><span>" + t("長題平均", "Average written mark") + "</span></div>" +
               '<div class="stat-score"><b>' + (withTotal.length ? fmtAvgFrac(avgTot, withTotal[0].totalMax) : "—") + "</b><span>" + (hasMc ? t("平均總分（MC+長題）", "Average total (MC+written)") : t("平均長題分", "Average written")) + "</span></div>"
             : "") +
@@ -15850,9 +15893,11 @@
             : "") +
         "</div>" +
         (extraTries ? '<p class="hint">' + t("另有 ", "Plus ") + extraTries + t(" 次較早上載已存檔。同一批相片只計一次。預設用每人最後一次上載計分；點開學生後可改選較早的一次。", " earlier upload(s) are kept. Photos from the same upload count as one try. The last upload counts by default; open a student to pick an earlier one.") + "</p>" : "") +
-        (hasW ? '<p class="hint">' + t("長題分可在表內手輸入，改完請按「確定長題分數」。也可上載已塗分數圓圈的作答紙。" + (hasMc ? "總分 = MC + 長題。" : "") + "長題平均只計已有長題分數的學生（每人最後一次）。長題作答紙人數含學生上載的原件；同一人多個檔只計 1。", "Type written marks in the table, then tap Save written marks." + (hasMc ? " Total = MC + written." : "") + " You can also upload a marked sheet with score bubbles filled. Written average uses students who already have a written mark (each student’s latest). Written scripts include student-uploaded originals; several files from one student count as 1.") + "</p>" : "") +
+        (!showMarks
+          ? '<p class="hint">' + t("這份只計算已提交，不設分數。表內不顯示分數或百分比。", "This assignment counts submission only. The table does not show marks or percents.") + "</p>"
+          : (hasW ? '<p class="hint">' + t("長題分可在表內手輸入，改完請按「確定長題分數」。也可上載已塗分數圓圈的作答紙。" + (hasMc ? "總分 = MC + 長題。" : "") + "長題平均只計已有長題分數的學生（每人最後一次）。長題作答紙人數含學生上載的原件；同一人多個檔只計 1。", "Type written marks in the table, then tap Save written marks." + (hasMc ? " Total = MC + written." : "") + " You can also upload a marked sheet with score bubbles filled. Written average uses students who already have a written mark (each student’s latest). Written scripts include student-uploaded originals; several files from one student count as 1.") + "</p>" : "")) +
         '<div class="actions">' +
-          (hasW ? '<button type="button" class="btn primary t-save-written">' + t("確定長題分數", "Save written marks") + "</button>" : "") +
+          (showMarks && hasW ? '<button type="button" class="btn primary t-save-written">' + t("確定長題分數", "Save written marks") + "</button>" : "") +
           '<button type="button" class="btn' + (hasW ? "" : " primary") + '" id="t-csv">' + t("下載成績 CSV", "Download CSV") + "</button>" +
           (hasMc
             ? '<button type="button" class="btn" id="t-keypub">' +
@@ -15886,10 +15931,10 @@
           : t("點一列可看該生上載或老師掃描的原件，並合併批改。提早完成的學生可在該列按「派發答案」，只發還給該生。多餘邊可在批改頁手動裁走。", "Tap a row to see uploaded or teacher-scanned originals and merge them for marking. For students who finish early, tap Send answers on their row to return only to them. Trim extra edges on the mark page.")) +
         " " + t("分數旁的「已改正」會即時儲存。未勾選、而且已發還時，該生的成績頁會顯示尚未提交改正。", "Corrected beside the score saves immediately. If it stays unticked after the script is returned, that student sees a reminder that corrections are still outstanding.") + "</p>" +
         '<div class="actions">' +
-          (hasW ? '<button type="button" class="btn primary t-save-written">' + t("確定長題分數", "Save written marks") + "</button>" : "") +
+          (showMarks && hasW ? '<button type="button" class="btn primary t-save-written">' + t("確定長題分數", "Save written marks") + "</button>" : "") +
           '<button type="button" class="btn" id="t-mark-demo">' + t("預覽畫筆批改（示範頁）", "Preview pen marking (demo pages)") + "</button>" +
         "</div>" +
-        (hasW ? writtenSchemeLegendHtml(asg) : "") +
+        (showMarks && hasW ? writtenSchemeLegendHtml(asg) : "") +
         '<div class="table-wrap"><table class="data"><thead><tr><th>' + t("學號", "No.") + "</th><th>" + t("班別", "Class") + "</th><th>" + t("類型", "Type") + "</th><th>" + t("姓名", "Name") + "</th>" +
         (hasW
           ? (hasMc ? '<th class="score-cell">MC</th>' : "") + '<th class="score-cell">' + t("長題", "Written") + '</th><th class="score-cell">' + t("總分", "Total") + "</th>"
@@ -15915,11 +15960,18 @@
           const lastTry = s.tries.length ? s.tries[s.tries.length - 1] : null;
           const pickedOther = !!(lastId && lastTry && tryMemberIds(lastTry).indexOf(lastId) < 0);
           const returnBtn = studentReturnActionHtml(asg, s.stno);
-          const scoreCells = hasW
+          const handed = t("已交", "Submitted");
+          const scoreCells = !showMarks
+            ? (hasW
+              ? (hasMc
+                ? '<td class="score-cell">' + handed + '</td><td class="score-cell">—</td>'
+                : '<td class="score-cell">' + handed + "</td>") + '<td class="score-cell">—</td>'
+              : '<td class="score-cell">' + handed + "</td>")
+            : (hasW
             ? (hasMc ? '<td class="score-cell">' + (s.mcScore != null ? fmtMark(s.mcScore) + "/" + fmtMark(s.mcMax) : "—") + "</td>" : "") +
               '<td class="score-cell"><input class="wscore" data-stno="' + escapeHtml(s.stno) + '" data-asg="' + escapeHtml(asg.id) + '" data-saved="' + (s.wScore != null ? escapeHtml(String(s.wScore)) : "") + '" type="number" min="0" max="' + s.wMax + '" step="0.5" value="' + (s.wScore != null ? s.wScore : "") + '"> / ' + fmtMark(s.wMax) + "</td>" +
               '<td class="score-cell">' + fmtMark(s.total) + "/" + fmtMark(s.totalMax) + (s.complete ? "" : t("（長題未入）", " (written pending)")) + "</td>"
-            : '<td class="score-cell">' + (s.mcScore != null ? fmtMark(s.mcScore) + "/" + fmtMark(s.mcMax) : "—") + "</td>";
+            : '<td class="score-cell">' + (s.mcScore != null ? fmtMark(s.mcScore) + "/" + fmtMark(s.mcMax) : "—") + "</td>");
           const scoreRank = studentScoreRank(s, asg);
           return '<tr class="stu-row"' + scoreRowAttrs(s, asg, scoreRank) + ' data-asg="' + escapeHtml(asg.id) + '"><td>' + escapeHtml(s.stno) + "</td><td>" + escapeHtml((p && p.label) || "") + "</td><td>" + escapeHtml(parseHwCode(s.hwCode) ? hwDisplay(s.hwCode) : "—") + "</td><td>" + escapeHtml(s.name || "") + "</td>" + scoreCells + correctionCellHtml(asg, s.stno) + '<td class="score-cell">' + pct + "</td>" + (hasMc ? "<td>" + s.tries.length + (pickedOther ? t(" · 已選定", " · picked") : "") + "</td>" : "") + "<td>" + escapeHtml(sourceLabel(s.source, s)) + (s.late ? lateTagHtml() : "") + "</td><td class=\"return-cell\">" + returnBtn + "</td></tr>" +
             '<tr class="stu-detail" data-stno="' + escapeHtml(s.stno) + '" data-asg="' + escapeHtml(asg.id) + '" hidden><td colspan="' + cols + '">' +
@@ -15927,7 +15979,7 @@
             "</td></tr>";
         }).join("") : '<tr><td colspan="' + cols + '">' + t("尚未有交卷。", "No scripts yet.") + "</td></tr>") +
         "</tbody></table></div>" +
-        (asgHasMc(asg)
+        (showMarks && asgHasMc(asg)
           ? '<div class="score-block"><h3>' + t("各題答對率", "Item facility") + "</h3>" +
             '<p class="hint">' + t("答對率條用全班選定的計分（預設最後一次）。預設 ≥ 80% 綠色、≥ 60% 橙色、低於 60% 紅色。顏色和百分比可改，並記在這部電腦。下面是各選項佔比。藍框是標準答案。", "The bar uses each student’s counted try (last try by default). Default: 80% or above is green, 60% or above is orange, below 60% is red. Colours and percentages can be changed and are saved on this device. Pills show the share who chose each option. Blue = key.") + "</p>" +
             facilityTuneHtml() +

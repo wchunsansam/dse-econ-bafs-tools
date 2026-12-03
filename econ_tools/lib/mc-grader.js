@@ -14215,6 +14215,7 @@
         escapeHtml(t("學號或姓名", "Class no. or name")) + '" value="' + escapeHtml(shown) + '">' +
       '<div id="t-stu-suggest" class="stu-suggest" hidden></div></label>' +
       '<div class="asg-pick-combine"><span class="asg-pick-new-lab">&nbsp;</span>' +
+        '<button type="button" class="btn" id="t-report">' + t("生成成績單", "Report cards") + "</button>" +
         '<button type="button" class="btn" id="t-overview-open">' + t("多份總覽", "Score overview") + "</button>" +
         '<button type="button" class="btn" id="t-combine-open">' + t("整合分數", "Combine scores") + "</button></div>";
   }
@@ -14266,6 +14267,8 @@
     if (openBtn) openBtn.onclick = () => openCombineScores();
     const overviewBtn = $("t-overview-open");
     if (overviewBtn) overviewBtn.onclick = () => openOverview();
+    const reportBtn = $("t-report");
+    if (reportBtn) reportBtn.onclick = () => printScoreReports();
   }
 
   async function saveDirtyScoreEdits() {
@@ -14528,6 +14531,119 @@
     root.innerHTML = '<div class="combine-sheet"><h2>' + t("整合分數", "Combined scores") + "</h2><p>" +
       escapeHtml(bits.filter(Boolean).join(" — ")) + "</p>" +
       combineTableHtml(pack, assignments, { print: true }) + "</div>";
+    document.body.classList.add("printing");
+    const done = () => {
+      document.body.classList.remove("printing");
+      window.removeEventListener("afterprint", done);
+      root.innerHTML = "";
+    };
+    window.addEventListener("afterprint", done);
+    setTimeout(() => window.print(), 80);
+  }
+
+  function reportListRow(stno) {
+    const want = String(stno || "").replace(/\.0$/, "");
+    return (state.classLists || []).find((row) => row && String(row.stno || "").replace(/\.0$/, "") === want) || null;
+  }
+
+  function reportIdentity(stu) {
+    const listed = reportListRow(stu && stu.stno);
+    const real = String((listed && listed.realName) || (stu && stu.realName) || "").trim();
+    const nick = String((listed && listed.name) || (stu && stu.name) || "").trim();
+    const shown = real || lookupName(stu && stu.stno) || nick || "—";
+    return {
+      stno: String((stu && stu.stno) || ""),
+      classKey: classKeyOf(stu && stu.stno) || "—",
+      real: shown,
+      nick: nick && nick !== shown ? nick : ""
+    };
+  }
+
+  function reportRowsFor(stu, assignments) {
+    const want = String(stu && stu.stno || "");
+    let prev = null;
+    const items = (assignments || []).map((asg) => {
+      const row = scoreRoster(asg).find((s) => String(s.stno) === want) || null;
+      const mark = countedMarkOf(asg, row);
+      const pct = mark && mark.pct != null ? mark.pct : null;
+      const delta = pct != null && prev != null ? Math.round((pct - prev) * 10) / 10 : null;
+      if (pct != null) prev = pct;
+      return { asg, mark, pct, delta, absent: !row || row.absent };
+    });
+    const avg = overviewTypeAvgs(items.map((item) => item.mark), assignments);
+    const missing = items.filter((item) => !item.mark).length;
+    return { items, avg, missing };
+  }
+
+  function reportCardHtml(stu, assignments, when) {
+    const idn = reportIdentity(stu);
+    const pack = reportRowsFor(stu, assignments);
+    const form = stu.form
+      ? formLabel(stu.form)
+      : formLabel(teacherAsgForm || formOfStno(idn.stno));
+    const subject = stu.subject
+      ? subjectLabel(stu.subject)
+      : (teacherAsgSubject ? subjectLabel(teacherAsgSubject) : "");
+    const field = (label, value) => "<div><dt>" + escapeHtml(label) + "</dt><dd>" + escapeHtml(value || "—") + "</dd></div>";
+    const rows = pack.items.map((item, index) => {
+      const score = !item.mark
+        ? t("未交", "Not submitted")
+        : (item.pct == null ? t("已交，未有分", "Submitted, no score") : fmtMark(item.mark.score) + " / " + fmtMark(item.mark.max));
+      return "<tr>" +
+        "<td class=\"num\">" + (index + 1) + "</td>" +
+        "<td class=\"left\">" + escapeHtml(asgTypeLabel(item.asg) || item.asg.title || "") + "</td>" +
+        "<td>" + escapeHtml(score) + "</td>" +
+        "<td>" + (item.pct == null ? "—" : escapeHtml(item.pct + "%")) + "</td>" +
+        "<td>" + (item.delta == null ? "—" : escapeHtml(focusDeltaText(item.delta))) + "</td>" +
+        "</tr>";
+    }).join("");
+    const sums = [];
+    if (overviewShowsType({ assignments }, "H")) sums.push([t("功課平均", "Homework average"), pack.avg.H]);
+    if (overviewShowsType({ assignments }, "U")) sums.push([t("統測平均", "Test average"), pack.avg.U]);
+    if (overviewShowsType({ assignments }, "C")) sums.push([t("堂課平均", "Classwork average"), pack.avg.C]);
+    sums.push([t("全部平均", "Overall average"), pack.avg.all]);
+    const sumHtml = sums.map(([lab, pct]) => "<div><span>" + escapeHtml(lab) + "</span><b>" + escapeHtml(pct == null ? "—" : pct + "%") + "</b></div>").join("") +
+      "<div><span>" + escapeHtml(t("缺交", "Missing")) + "</span><b>" + pack.missing + "</b></div>";
+    return '<article class="report-card">' +
+      '<header class="report-head">' +
+        '<p class="report-school">' + escapeHtml((state && state.schoolName) || "HTMS") + "</p>" +
+        "<h1>" + t("成績單", "Academic report") + "</h1>" +
+        '<p class="report-sub">' + escapeHtml([form, subject].filter(Boolean).join(" · ")) + "</p>" +
+      "</header>" +
+      '<dl class="report-id">' +
+        field(t("學號", "Class no."), idn.stno) +
+        field(t("班別", "Class"), idn.classKey) +
+        field(t("姓名", "Name"), idn.real) +
+        (idn.nick ? field(t("暱稱", "Nickname"), idn.nick) : "") +
+        field(t("列印日期", "Printed"), when) +
+      "</dl>" +
+      "<table><thead><tr>" +
+        "<th>#</th><th class=\"left\">" + t("作業", "Assignment") + "</th><th>" + t("分數", "Score") +
+        "</th><th>" + t("百分比", "Percent") + "</th><th>" + t("與上次", "Change") + "</th>" +
+      "</tr></thead><tbody>" +
+        (rows || '<tr><td colspan="5">' + t("未有作業。", "No assignments.") + "</td></tr>") +
+      "</tbody></table>" +
+      '<section class="report-sum">' + sumHtml + "</section>" +
+      '<p class="report-note">' + t(
+        "百分比與成績表同一計分。平均只計已有百分比的作業，不把原始分數加總。未交不計入平均，亦不作進步或退步比較。",
+        "Percents use the same counted score as the results page. Averages use only assignments that already have a percent, without adding raw marks. Missing work is left out of the average and out of the change."
+      ) + "</p>" +
+      '<footer class="report-sign"><span>' + t("科任老師", "Teacher") + "</span><i></i><span>" + t("日期", "Date") + "</span><i></i></footer>" +
+      "</article>";
+  }
+
+  function printScoreReports() {
+    const focused = scoresFocusStno ? scoresFocusStudent() : null;
+    const assignments = focused ? focusCompareAssignments() : focusScopeAssignments();
+    const students = focused ? [focused] : combineOfficialStudents(assignments);
+    if (!assignments.length || !students.length) {
+      status(t("這個年級和科目未有可列印的學生或作業。", "No students or assignments to print for this form and subject."), true);
+      return;
+    }
+    const root = $("print-root");
+    if (!root) return;
+    const when = formatAt(new Date().toISOString());
+    root.innerHTML = students.map((stu) => reportCardHtml(stu, assignments, when)).join("");
     document.body.classList.add("printing");
     const done = () => {
       document.body.classList.remove("printing");

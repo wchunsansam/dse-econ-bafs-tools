@@ -1,4 +1,4 @@
-const CACHE = "ebb-pwa-v223";
+const CACHE = "ebb-pwa-v225";
 const PREF_PATH = "__ebb-prefer-offline";
 const PP_CACHE = "htms-pp-gate";
 const ECON_PP_CACHE = "htms-econ-pp-gate";

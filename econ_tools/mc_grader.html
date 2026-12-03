@@ -260,6 +260,30 @@ label{display:block;font-size:13px;font-weight:700;margin:0 0 12px}
 .focus-span{margin:0 0 10px;font-weight:700}
 .focus-up{color:#15803d;font-weight:700}
 .focus-down{color:#b91c1c;font-weight:700}
+.report-card{
+  width:210mm;min-height:297mm;box-sizing:border-box;margin:0 auto;padding:16mm 16mm 14mm;
+  background:#fff;color:#111;font-family:"PMingLiU","Songti TC","Times New Roman","Microsoft JhengHei",serif
+}
+.report-head{text-align:center;border-bottom:2px solid #111;padding-bottom:4mm;margin-bottom:5mm}
+.report-school{margin:0;letter-spacing:.18em;font-size:11pt;font-weight:700}
+.report-card h1{margin:1.5mm 0 0;font-size:22pt;font-weight:700;letter-spacing:.35em}
+.report-sub{margin:1.5mm 0 0;font-size:12pt}
+.report-id{display:grid;grid-template-columns:1fr 1fr 1.4fr;gap:2mm 6mm;margin:0 0 6mm}
+.report-id div{border-bottom:1px solid #111;padding:0 0 1mm}
+.report-id dt{font-size:8pt;letter-spacing:.08em}
+.report-id dd{margin:0;font-size:12pt;font-weight:700}
+.report-card table{width:100%;border-collapse:collapse;font-size:11pt}
+.report-card th,.report-card td{border:1px solid #111;padding:1.6mm 2mm;text-align:center}
+.report-card th.left,.report-card td.left{text-align:left}
+.report-card th{font-size:9pt;letter-spacing:.06em;background:#f4f4f5}
+.report-card td.num{width:8mm}
+.report-sum{display:grid;grid-template-columns:repeat(4,1fr);gap:3mm;margin:5mm 0 4mm}
+.report-sum div{border:1px solid #111;padding:2mm 2.5mm}
+.report-sum span{display:block;font-size:8pt}
+.report-sum b{display:block;margin-top:1mm;font-size:13pt}
+.report-note{margin:0 0 10mm;font-size:8.5pt;line-height:1.45}
+.report-sign{display:flex;align-items:flex-end;gap:3mm;margin-top:8mm;font-size:11pt}
+.report-sign i{flex:1;border-bottom:1px solid #111;height:8mm}
 .combine-box{background:#fff;border:1px solid var(--border);border-radius:10px;padding:12px 14px;margin:0 0 14px}
 .combine-list{display:flex;flex-direction:column;gap:6px;margin:8px 0 12px;max-height:280px;overflow:auto}
 .combine-list label{margin:0;font-weight:600}
@@ -659,6 +683,8 @@ body.mark-studio-open iframe,body.mark-studio-open embed,body.mark-studio-open o
   .rev-sheet:last-child{page-break-after:auto;break-after:auto}
   .rev-mark-page{width:210mm;height:297mm;page-break-after:always;break-after:page;overflow:hidden;background:#fff}
   .rev-mark-page:last-child{page-break-after:auto;break-after:auto}
+  .report-card{box-shadow:none;page-break-after:always;break-after:page}
+  .report-card:last-child{page-break-after:auto;break-after:auto}
   .rev-mark-page img{display:block;width:210mm;height:297mm;object-fit:contain}
 }
 </style>
@@ -810,7 +836,7 @@ body.mark-studio-open iframe,body.mark-studio-open embed,body.mark-studio-open o
 <script src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-<script src="lib/mc-grader.js?v=20261111a"></script>
+<script src="lib/mc-grader.js?v=20261203b"></script>
 <script>MCGrader.start();</script>
 </body>
 </html>
